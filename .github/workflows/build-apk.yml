@@ -83,3 +83,30 @@ jobs:
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # version.json is what the app reads to offer an update. Writing it here means
+      # publishing a build is the only manual step: no page edit, no follow-up.
+      - name: write version.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          APK=maghfira-arm64.apk
+          AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt | head -1)
+          VCODE=$("$AAPT" dump badging "$APK" | sed -n "s/^package:.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)
+          VNAME=$(grep '^version:' pubspec.yaml | cut -d+ -f1 | awk '{print $2}')
+          SIZE=$(stat -c%s "$APK")
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/maghfira-arm64.apk"
+          NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          test -n "$VCODE"
+          printf '{"versionCode":%s,"versionName":"%s","size":%s,"sha256":"%s","url":"%s","publishedAt":"%s","notes":""}\n' \
+            "$VCODE" "$VNAME" "$SIZE" "$SHA" "$URL" "$NOW" > /tmp/version.json
+          echo "writing: $(cat /tmp/version.json)"
+          CONTENT=$(base64 -w0 /tmp/version.json)
+          EXISTING=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/${GITHUB_REPOSITORY}/contents/version.json" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("sha",""))' 2>/dev/null || true)
+          BODY=$(printf '{"message":"version.json: %s (%s)","content":"%s"%s}' "$VNAME" "$VCODE" "$CONTENT" "${EXISTING:+,\"sha\":\"$EXISTING\"}")
+          curl -sS -X PUT -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/${GITHUB_REPOSITORY}/contents/version.json" -d "$BODY" > /dev/null
+          sleep 2
+          curl -sS "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/version.json"; echo
