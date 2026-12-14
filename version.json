@@ -1,9 +1,1 @@
-{
-  "versionCode": 2040,
-  "versionName": "1.0.40",
-  "size": 45889522,
-  "sha256": "2c9ba6804cad37857807dcc84739fa11a1424760baba2957edb61420830eb024",
-  "url": "https://github.com/maghfira-app/maghfira/releases/latest/download/maghfira-arm64.apk",
-  "publishedAt": "2026-12-14T17:16:50Z",
-  "notes": "CI build from tag v1.0.40"
-}
+{"versionCode":2040,"versionName":"1.0.40","size":45889522,"sha256":"6b80c367f46d76afc5ee21ebfa13f801df00c76a527a9b45f1cad9067a0091e0","url":"https://github.com/maghfira-app/maghfira/releases/latest/download/maghfira-arm64.apk","publishedAt":"2026-12-14T17:27:30Z","notes":""}
