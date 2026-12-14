@@ -1,0 +1,86 @@
+{
+ "source": "Wikimedia Commons",
+ "note": "كل ملف صفحته بتحدد ترخيصه وصاحبه؛ الملفات نزلت واتفحصت (ffprobe) قبل الإضافة.",
+ "adhan": [
+  {
+   "id": "faisal_numan",
+   "name": "الشيخ فيصل نعمان — أذان الفجر بالمسجد النبوي",
+   "licence": "CC0 1.0 (تنازل عن الحقوق)",
+   "author": "forrecordings@yahoo.com (ناشر على archive.org)",
+   "file": "adhan_faisal_numan",
+   "page": "https://archive.org/details/MadinahFajrAzan"
+  },
+  {
+   "id": "sabah_fakhry",
+   "name": "صباح فخري (حلب)",
+   "licence": "ملك عام (Public domain)",
+   "author": "Sabah Fakhri",
+   "file": "adhan_sabah_fakhry",
+   "page": "https://commons.wikimedia.org/wiki/File:Call_to_prayer_by_Sabah_Fakhry.mp3"
+  },
+  {
+   "id": "madinah",
+   "name": "أذان المسجد النبوي",
+   "licence": "CC BY 3.0",
+   "author": "ejaz215",
+   "file": "adhan_madinah",
+   "page": "https://commons.wikimedia.org/wiki/File:33937_ejaz215_call-to-prayer-from-the-prophet-s-mo.ogg"
+  },
+  {
+   "id": "maahur",
+   "name": "أذان ماهور",
+   "licence": "CC BY-SA 4.0",
+   "author": "Saeed Hatamzadeh-Varmazy",
+   "file": "adhan_maahur",
+   "page": "https://commons.wikimedia.org/wiki/File:AzaanMaahur.ogg"
+  },
+  {
+   "id": "azan",
+   "name": "أذان (تسجيل ٢)",
+   "licence": "CC BY-SA 4.0",
+   "author": "Andrewler",
+   "file": "adhan_azan",
+   "page": "https://commons.wikimedia.org/wiki/File:Azan.ogg"
+  },
+  {
+   "id": "aaqib",
+   "name": "أذان (آقب عزيز)",
+   "licence": "CC0",
+   "author": "Atcovi",
+   "file": "adhan_aaqib",
+   "page": "https://commons.wikimedia.org/wiki/File:The_Adhan_-_Muslim_Call_to_Prayer_-_Aaqib_Azeez.mp3"
+  },
+  {
+   "id": "beautiful",
+   "name": "أذان (تسجيل ٣)",
+   "licence": "CC0",
+   "author": "Adam-synagda",
+   "file": "adhan_beautiful",
+   "page": "https://commons.wikimedia.org/wiki/File:Beautiful_adhan.ogg"
+  },
+  {
+   "id": "oracion",
+   "name": "أذان (تسجيل ٤)",
+   "licence": "ملك عام (Public domain)",
+   "author": "B9.",
+   "file": "adhan_oracion",
+   "page": "https://commons.wikimedia.org/wiki/File:Oraci%C3%B3n_Al-Azzan.ogg"
+  },
+  {
+   "id": "short",
+   "name": "أذان مختصر",
+   "licence": "CC0",
+   "author": "Aishatu98",
+   "file": "adhan_short",
+   "page": "https://commons.wikimedia.org/wiki/File:Adhan.ogg"
+  },
+  {
+   "id": "wiki",
+   "name": "أذان (تسجيل ٥)",
+   "licence": "CC BY-SA 3.0",
+   "author": "Jarih",
+   "file": "adhan_wiki",
+   "page": "https://commons.wikimedia.org/wiki/File:Adhan_wiki.oga"
+  }
+ ]
+}

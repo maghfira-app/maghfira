@@ -1,0 +1,5 @@
+-keep class com.maghfira.app.** { *; }
+-keep class com.ryanheise.audioservice.** { *; }
+-keep class com.dexterous.flutterlocalnotifications.** { *; }
+-dontwarn com.ryanheise.audioservice.**
+-dontoptimize
