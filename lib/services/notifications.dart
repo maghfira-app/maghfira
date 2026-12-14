@@ -17,8 +17,16 @@ class Notifications {
   // قناة منفصلة لتنبيه الصلاة على النبي لأن صوت القناة لا يتغيّر بعد إنشائها.
   static const String _channelSalawat = 'salawat_v2';
   static const String _channelPrePrayer = 'prayer_pre_v1';
-  static const int _salawatBase = 200;
+  // ٢٠٠–٤٩٥ محجوزة لتنبيهات الصلاة (١٠٠ + اليوم×١٠ + الصلاة، و٢٠٠ لنفس الحاجة
+  // للتنبيه اللي قبل الصلاة). الصلاة على النبي كانت بتبدأ من ٢٠٠، يعني كانت
+  // بتمسح تنبيهات «قبل الصلاة». بقت في نطاق لوحدها.
+  static const int _salawatBase = 5000;
   static const int _salawatCount = 480;
+
+  /// أندرويد بيسمح بحوالي ٥٠٠ منبّه لكل تطبيق. بنحسب اللي الأذان واخده
+  /// عشان الصلاة على النبي تاخد الباقي بس.
+  static int _prayerAlarmCount = 0;
+  static int _lastSalawatMinutes = 0;
 
   /// هل النظام بيسمح بتنبيهات دقيقة؟ على أندرويد 13/14 المانيفست لوحده مش كفاية.
   static bool _exactAllowed = true;
@@ -86,9 +94,13 @@ class Notifications {
 
   /// أقصى تغطية ممكنة للصلاة على النبي بالعدد الحالي من التنبيهات.
   static Duration salawatCoverage(int minutes) {
+    const cap = 470;
+    final room = (cap - _prayerAlarmCount).clamp(0, cap);
+    final byRoom = Duration(minutes: minutes * room);
     final byCount = Duration(minutes: minutes * _salawatCount);
     const horizon = Duration(days: 7);
-    return byCount < horizon ? byCount : horizon;
+    final d = byRoom < byCount ? byRoom : byCount;
+    return d < horizon ? d : horizon;
   }
 
   static Future<void> init() async {
@@ -221,7 +233,7 @@ class Notifications {
       String adhanFile = 'adhan_faisal_numan',
       double? lat,
       double? lon,
-      int days = 14}) async {
+      int days = 30}) async {
     _lastTimes = times;
     _lastPrePrayer = prePrayer;
     _lastAdhan = adhanFile;
@@ -285,6 +297,13 @@ class Notifications {
         idx++;
       }
     }
+    _prayerAlarmCount = days * 6 * (prePrayer ? 2 : 1);
+    await _rebalanceSalawat();
+  }
+
+  /// بعد ما الأذان يتجدول، بنعيد حساب ميزانية الصلاة على النبي.
+  static Future<void> _rebalanceSalawat() async {
+    if (_lastSalawatMinutes > 0) await scheduleSalawat(_lastSalawatMinutes);
   }
 
   /// يعيد الجدولة بآخر مواقيت معروفة (بعد تغيير مفتاح التنبيه).
@@ -311,6 +330,7 @@ class Notifications {
   /// الجاية (تغطي ٢٤ ساعة، بحد أقصى ٤٨ تنبيه)، وبنعيد تسليحها كل ما التطبيق
   /// يتفتح. بكده التنبيه بيفضل شغال والتطبيق مقفول.
   static Future<void> scheduleSalawat(int minutes) async {
+    _lastSalawatMinutes = minutes;
     await cancelSalawat();
     if (minutes <= 0) return;
     await refreshExactPermission();
@@ -399,8 +419,8 @@ class Notifications {
   }
 
   static Future<void> cancelPrayers() async {
-    // نفس مدى الأرقام اللي schedulePrayers بيستخدمه (٧ أيام × ٦ صلوات).
-    for (var d = 0; d < 7; d++) {
+    // نفس مدى الأرقام اللي schedulePrayers بيستخدمه (٣٠ يوم × ٦ صلوات).
+    for (var d = 0; d < 30; d++) {
       for (var i = 0; i < 6; i++) {
         await _plugin.cancel(100 + d * 10 + i);
         await _plugin.cancel(200 + d * 10 + i);

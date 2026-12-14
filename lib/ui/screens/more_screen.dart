@@ -93,7 +93,12 @@ class MoreScreen extends StatelessWidget {
                 subtitle: Text(
                   s.cityManual
                       ? 'محدد يدويًا — دوس لتحديده من الموقع'
-                      : 'من موقع الموبايل — دوس لتحديثه',
+                      : !s.hasDeviceFix
+                          ? 'مفيش تحديد من الجهاز — المواقيت محسوبة على '
+                              'المرج، القاهرة. دوس لتحديد مكانك'
+                          : s.locationFresh
+                              ? 'من موقع الموبايل دلوقتي — دوس لتحديثه'
+                              : 'من آخر تحديد معروف على الجهاز — دوس لتحديثه',
                     style: TextStyle(fontSize: 10.5, color: muted)),
                 trailing: Icon(Icons.chevron_left, color: muted),
                 onTap: () => _detectCity(context, scope),
@@ -142,6 +147,30 @@ class MoreScreen extends StatelessWidget {
                 onChanged: (v) => _toggleOverlay(context, scope, v),
               ),
               Divider(height: 1, color: gold.withValues(alpha: 0.15)),
+              if (s.notifAsked && !s.notifGranted)
+                ListTile(
+                  leading: const Icon(Icons.notifications_off_outlined,
+                      color: Color(0xFFC0392B)),
+                  title: const Text('التنبيهات مقفولة — الأذان مش هيشتغل',
+                      style: TextStyle(
+                          fontFamily: AppFonts.display,
+                          fontSize: 13,
+                          color: Color(0xFFC0392B))),
+                  subtitle: Text(
+                    'من غير إذن التنبيهات مفيش أذان ولا تنبيه. دوس عشان تسمح بيه',
+                    style: TextStyle(fontSize: 10.5, color: muted),
+                  ),
+                  trailing: Icon(Icons.chevron_left, color: muted),
+                  onTap: () async {
+                    final ok = await Notifications.requestPermission();
+                    await s.setNotifAsked(ok);
+                    if (!ok && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                          content: Text('لسه مقفولة. افتح إعدادات الموبايل ← '
+                              'التطبيقات ← مغفرة ← التنبيهات واسمح بيها')));
+                    }
+                  },
+                ),
               ListTile(
                 leading: Icon(Icons.notifications_active_outlined, color: gold),
                 title: Text('الاستماع إلى الأذان الآن',
@@ -623,16 +652,28 @@ class MoreScreen extends StatelessWidget {
       }
       return;
     }
-    final loc = await SystemBridge.getLocation();
+    final loc = await SystemBridge.getFreshLocation();
     if (loc == null || loc['found'] != true) {
+      await s.setNoDeviceFix();
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('لسه مش لاقي موقعك. استنى شوية أو اكتب المدينة بنفسك.')));
+            content: Text('معرفتش أجيب موقعك دلوقتي. المواقيت محسوبة على '
+                'المرج، القاهرة لحد ما تحدد مكانك أو تكتب مدينتك.')));
       }
       return;
     }
     final lat = (loc['lat'] as num).toDouble();
     final lon = (loc['lon'] as num).toDouble();
+    final fresh = loc['fresh'] == true;
+    if ((lat == 0 && lon == 0) || lat.abs() > 90 || lon.abs() > 180) {
+      await s.setNoDeviceFix();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('الموقع اللي رجع من الجهاز مش سليم. جرّب تاني '
+                'أو اكتب المدينة بنفسك.')));
+      }
+      return;
+    }
     var label = '';
     final g = await SystemBridge.reverseGeocode(lat, lon);
     if (g != null && g['ok'] == true) {
@@ -645,10 +686,12 @@ class MoreScreen extends StatelessWidget {
       }
     }
     if (label.isEmpty) label = nearestCity(lat, lon).name;
-    await s.setDetectedCity(label, lat, lon);
+    await s.setDetectedCity(label, lat, lon, fresh: fresh);
     if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('تم تحديد $label')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(fresh
+              ? 'تم تحديد $label'
+              : 'استخدمت آخر تحديد معروف على الجهاز: $label')));
     }
   }
 

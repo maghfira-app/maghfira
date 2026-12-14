@@ -42,6 +42,15 @@ class SystemBridge {
     }
   }
 
+  /// تحديد واحد طازج من الجهاز. fresh=false معناها إن اللي رجع آخر تحديد معروف.
+  static Future<Map<String, dynamic>?> getFreshLocation() async {
+    try {
+      return await _ch.invokeMapMethod<String, dynamic>('getFreshLocation');
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<Map<String, dynamic>?> reverseGeocode(double lat, double lon) async {
     try {
       return await _ch.invokeMapMethod<String, dynamic>(

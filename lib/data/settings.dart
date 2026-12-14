@@ -53,28 +53,59 @@ class Settings extends ChangeNotifier {
 
   /// هل عندنا إحداثيات حقيقية من الجهاز؟
   bool get hasDeviceFix => _prefs.getBool('hasDeviceFix') ?? false;
+
+  /// هل الإحداثيات جاية من تحديد طازج، ولا من آخر تحديد معروف قديم؟
+  bool get locationFresh => _prefs.getBool('locationFresh') ?? false;
+
+  /// هل سألناه مرة على إذن التنبيهات، وإيه كانت إجابته؟
+  bool get notifAsked => _prefs.getBool('notifAsked') ?? false;
+  bool get notifGranted => _prefs.getBool('notifGranted') ?? false;
   String get country => _prefs.getString('country') ?? 'Egypt';
-  /// الإحداثيات اللي بنحسب بيها. لو المحفوظ صفر أو بره النطاق (تحديد فاشل)،
-  /// بنرجع لإحداثيات الإسكندرية بدل ما نحسب مواقيت غلط خالص.
+  /// الإحداثيات اللي بنحسب بيها. لو مفيش تحديد سليم، بنرجع للمرج (القاهرة)
+  /// وبنقول للمستخدم في الإعدادات إن دي مش إحداثيات جهازه.
+  static const defaultLat = 30.1530;
+  static const defaultLon = 31.3590;
+  static const defaultLabel = 'المرج، القاهرة';
+
   double get latitude {
     final v = _prefs.getDouble('lat');
-    if (v == null || v == 0 || v.abs() > 90) return 31.2001;
+    if (v == null || v == 0 || v.abs() > 90) return defaultLat;
     return v;
   }
 
   double get longitude {
     final v = _prefs.getDouble('lon');
-    if (v == null || v == 0 || v.abs() > 180) return 29.9187;
+    if (v == null || v == 0 || v.abs() > 180) return defaultLon;
     return v;
   }
 
   /// تحديد تلقائي من موقع الجهاز: الإحداثيات هي إحداثياته الحقيقية، والاسم مجرد لافتة.
-  Future<void> setDetectedCity(String name, double lat, double lon) async {
+  Future<void> setDetectedCity(String name, double lat, double lon,
+      {bool fresh = true}) async {
     await _prefs.setString('cityName', name);
     await _prefs.setString('country', 'Egypt');
     await _prefs.setDouble('lat', lat);
     await _prefs.setDouble('lon', lon);
     await _prefs.setBool('hasDeviceFix', true);
+    await _prefs.setBool('locationFresh', fresh);
+    notifyListeners();
+  }
+
+  /// مفيش تحديد خالص: بنحسب على المرج وبنقول للمستخدم كده بصراحة.
+  Future<void> setNoDeviceFix() async {
+    await _prefs.setBool('hasDeviceFix', false);
+    await _prefs.setBool('locationFresh', false);
+    if (!cityManual) {
+      await _prefs.setString('cityName', defaultLabel);
+      await _prefs.remove('lat');
+      await _prefs.remove('lon');
+    }
+    notifyListeners();
+  }
+
+  Future<void> setNotifAsked(bool granted) async {
+    await _prefs.setBool('notifAsked', true);
+    await _prefs.setBool('notifGranted', granted);
     notifyListeners();
   }
 

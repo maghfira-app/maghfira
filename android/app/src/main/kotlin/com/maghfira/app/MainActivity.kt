@@ -86,6 +86,7 @@ class MainActivity : AudioServiceActivity() {
                 }
                 "stopPreview" -> { stopPreview(); result.success(true) }
                 "versionCode" -> result.success(appVersionCode())
+                "getFreshLocation" -> getFreshLocation(result)
                 "openUrl" -> {
                     // فتح لينك في المتصفح بس. مفيش تنزيل ولا تثبيت من جوه التطبيق.
                     val url = call.argument<String>("url") ?: ""
@@ -116,6 +117,70 @@ class MainActivity : AudioServiceActivity() {
         }
     } catch (_: Exception) {
         0
+    }
+
+    /// تحديد واحد طازج من الجهاز. لو معرفناش نجيب تحديد جديد،
+    /// بنرجع آخر تحديد معروف مع علامة fresh=false بدل ما نسكت.
+    private fun getFreshLocation(result: MethodChannel.Result) {
+        if (!hasLocationPermission()) {
+            result.success(mapOf("granted" to false, "found" to false, "fresh" to false))
+            return
+        }
+        val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        var answered = false
+        fun finish(loc: Location?, fresh: Boolean) {
+            if (answered) return
+            answered = true
+            if (loc == null) {
+                result.success(mapOf("granted" to true, "found" to false, "fresh" to false))
+            } else {
+                result.success(
+                    mapOf(
+                        "granted" to true,
+                        "found" to true,
+                        "fresh" to fresh,
+                        "lat" to loc.latitude,
+                        "lon" to loc.longitude,
+                        "accuracy" to loc.accuracy.toDouble()
+                    )
+                )
+            }
+        }
+        fun fallback() = finish(lastKnownLocation(lm), false)
+
+        val provider = when {
+            lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+            lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+            else -> null
+        }
+        if (provider == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            fallback()
+            return
+        }
+        try {
+            lm.getCurrentLocation(provider, null, mainExecutor) { loc ->
+                if (loc != null) finish(loc, true) else fallback()
+            }
+        } catch (_: Exception) {
+            fallback()
+            return
+        }
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            if (!answered) fallback()
+        }, 15000)
+    }
+
+    private fun lastKnownLocation(lm: LocationManager): Location? {
+        var best: Location? = null
+        for (p in listOf(
+            LocationManager.GPS_PROVIDER,
+            LocationManager.NETWORK_PROVIDER,
+            LocationManager.PASSIVE_PROVIDER
+        )) {
+            val l = try { lm.getLastKnownLocation(p) } catch (_: Exception) { null }
+            if (l != null && (best == null || l.time > best!!.time)) best = l
+        }
+        return best
     }
 
     /// بيفتح اللينك في المتصفح، وخلاص.

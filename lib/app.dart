@@ -68,6 +68,11 @@ class _SakinaAppState extends State<SakinaApp>
       widget.settings.reloadFromDisk().then((_) {
         if (!widget.settings.overlayOn) SystemBridge.stopOverlay();
       });
+      // إعادة تسليح الأذان كل ما التطبيق يرجع للمقدمة.
+      if (widget.settings.prayersOn) {
+        Notifications.reschedulePrayers(
+            lat: widget.settings.latitude, lon: widget.settings.longitude);
+      }
       // فحص التحديث عند رجوع التطبيق للمقدمة (مرة كل ربع ساعة على الأكثر).
       _updates.checkIfDue();
     }
@@ -178,14 +183,28 @@ class _RootScaffoldState extends State<RootScaffold> {
       if (!settings.locationAsked) {
         SystemBridge.requestLocationPermission().then((granted) async {
           await settings.setLocationAsked();
-          if (!granted) return;
-          final loc = await SystemBridge.getLocation();
-          if (loc == null || loc['found'] != true) return;
+          if (!granted) {
+            await settings.setNoDeviceFix();
+            return;
+          }
+          // بنطلب تحديد واحد طازج، مش آخر تحديد معروف.
+          final loc = await SystemBridge.getFreshLocation();
+          if (loc == null || loc['found'] != true) {
+            await settings.setNoDeviceFix();
+            return;
+          }
           final lat = (loc['lat'] as num).toDouble();
           final lon = (loc['lon'] as num).toDouble();
           // إحداثيات فاسدة (صفر أو بره النطاق) ما تتخزّنش أصلًا.
-          if (lat == 0 && lon == 0) return;
-          if (lat.abs() > 90 || lon.abs() > 180) return;
+          if (lat == 0 && lon == 0) {
+            await settings.setNoDeviceFix();
+            return;
+          }
+          if (lat.abs() > 90 || lon.abs() > 180) {
+            await settings.setNoDeviceFix();
+            return;
+          }
+          final fresh = loc['fresh'] == true;
           var label = '';
           final g = await SystemBridge.reverseGeocode(lat, lon);
           if (g != null && g['ok'] == true) {
@@ -198,7 +217,13 @@ class _RootScaffoldState extends State<RootScaffold> {
             }
           }
           if (label.isEmpty) label = nearestCity(lat, lon).name;
-          await settings.setDetectedCity(label, lat, lon);
+          await settings.setDetectedCity(label, lat, lon, fresh: fresh);
+        });
+      }
+      // إذن التنبيهات: بنسأل أول تشغيل، مش لما يدوس على زرار بس.
+      if (!settings.notifAsked) {
+        Notifications.requestPermission().then((ok) async {
+          await settings.setNotifAsked(ok);
         });
       }
       // استثناء البطارية: بنسأل مرة واحدة بس.
