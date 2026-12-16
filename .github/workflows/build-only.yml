@@ -49,6 +49,8 @@ jobs:
         run: flutter pub get
 
       - name: scoped checks
+        env:
+          TZ: Africa/Cairo
         run: |
           set -o pipefail
           mkdir -p out
@@ -103,6 +105,7 @@ jobs:
           done
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: maghfira-1.0.47-apks
           path: |
