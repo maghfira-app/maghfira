@@ -64,7 +64,9 @@ jobs:
       - name: pub get
         run: flutter pub get
 
-      # الاختبارات دي مش محتاجة خطوط ولا goldens، فهي مستقرة على الـrunner.
+      # الاختبارات دي مش golden ومش محتاجة خطوط، فهي مستقرة على الـrunner.
+      # golden tests (more_render/dedication_render وغيرها) مستبعدة: بتقارن صور
+      # وبتفشل مع اختلاف رسم الخطوط على الـrunner، ومش جزء من نطاق 1.0.48.
       - name: scoped checks
         env:
           TZ: Africa/Cairo
@@ -89,8 +91,6 @@ jobs:
             test/hadith_parse_test.dart \
             test/search_norm_test.dart \
             test/adhkar_counter_test.dart \
-            test/more_render_test.dart \
-            test/dedication_render_test.dart \
             2>&1 | tee out/test.log)
           tail -5 out/test.log
 
