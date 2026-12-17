@@ -1,11 +1,9 @@
 name: build-only-arm64
 
 # Staged build for a private trial: applies the staged patch, runs the scoped
-# checks, builds signed splits, ships ONLY the arm64-v8a split after proving it
-# carries a complete arm64 payload, and uploads it as a workflow artifact.
-# Publishes ONE prerelease with the arm64 APK as its only asset. No version.json, no main write.
-#
-# workflow_dispatch only: pushing this file or the patch does not start a run.
+# checks, builds a signed arm64 release APK that carries ONLY arm64 libraries
+# and keeps versionCode 2048, then publishes one prerelease asset.
+# No version.json, no main write.
 on:
   push:
     branches:
@@ -106,64 +104,73 @@ jobs:
           printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=maghfira-upload.jks\n' \
             "$STORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS" > android/key.properties
 
-      # splits، مش --target-platform: الـtarget-platform بيسيب مكتبات plugins
-      # لأنظمة تانية جوه الـAPK، فالملف بيعرض نفسه كدعم لأنظمة مش فيه libapp.so.
-      - name: build split per abi
-        run: flutter build apk --release --split-per-abi
-
-      - name: prove the arm64 split carries a complete arm64 payload
+      # بناء arm64 بس: versionCode بيفضل 2048 زي نسخة الموقع. الـtarget-platform
+      # بيسيب مكتبات plugins لأنظمة تانية، فبنشيلها، بنعمل zipalign، وبنوقّع
+      # تاني بنفس المفتاح. النتيجة: الملف بيعرض arm64-v8a بس.
+      - name: build arm64 and strip foreign abi payloads
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           set -euo pipefail
-          APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          flutter build apk --release --target-platform android-arm64
+          SRC=build/app/outputs/flutter-apk/app-release.apk
+          test -f "$SRC"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "build-tools: $BT"
+          cp "$SRC" raw.apk
+          for abi in $(unzip -l raw.apk | awk '/ lib\//{print $4}' | cut -d/ -f2 | sort -u); do
+            if [ "$abi" != "arm64-v8a" ]; then
+              echo "stripping lib/$abi"
+              zip -q -d raw.apk "lib/$abi/*" || true
+            fi
+          done
+          "$BT/zipalign" -f -p 4 raw.apk aligned.apk
+          "$BT/apksigner" sign --ks android/app/maghfira-upload.jks \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --ks-key-alias "$KEY_ALIAS" --out signed.apk aligned.apk
+          mkdir -p artifacts
+          cp signed.apk artifacts/maghfira-1.0.48-arm64.apk
+          ls -l artifacts/
+
+      - name: prove the artifact carries a complete arm64 payload
+        run: |
+          set -euo pipefail
+          APK=artifacts/maghfira-1.0.48-arm64.apk
           test -f "$APK"
-          AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt | head -1)
-          BADGING=$("$AAPT" dump badging "$APK")
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          BADGING=$("$BT/aapt" dump badging "$APK")
           VCODE=$(echo "$BADGING" | sed -n "s/^package:.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)
           VNAME=$(echo "$BADGING" | sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" | head -1)
           NATIVE=$(echo "$BADGING" | sed -n 's/^native-code: //p' | head -1)
           echo "versionCode=$VCODE versionName=$VNAME native-code=$NATIVE"
           test "$VCODE" = "2048" || { echo "unexpected versionCode"; exit 1; }
           test "$VNAME" = "1.0.48" || { echo "unexpected versionName"; exit 1; }
-          # بيعلن arm64 بس، مش قائمة أنظمة
           test "$NATIVE" = "'arm64-v8a'" || { echo "APK advertises more than arm64: $NATIVE"; exit 1; }
-          # مفيش أي مجلد lib/ لنظام تاني
           ABIS=$(unzip -l "$APK" | awk '/ lib\//{print $4}' | cut -d/ -f2 | sort -u | tr '\n' ' ')
           echo "abi dirs: $ABIS"
           test "$(echo $ABIS)" = "arm64-v8a" || { echo "foreign abi dirs present"; exit 1; }
-          # كل المكتبات المطلوبة موجودة
           LIST=$(unzip -l "$APK" | awk '{print $4}')
           for so in libapp.so libflutter.so libdartjni.so libdatastore_shared_counter.so; do
             echo "$LIST" | grep -qx "lib/arm64-v8a/$so" || { echo "missing lib/arm64-v8a/$so"; exit 1; }
           done
-          # وكل .so فعلاً aarch64
           rm -rf /tmp/libcheck && mkdir -p /tmp/libcheck
           unzip -q -o "$APK" 'lib/*' -d /tmp/libcheck
           for f in $(find /tmp/libcheck/lib -name '*.so' | sort); do
             printf '%s :: ' "$f"; file -b "$f" | cut -c1-60
             file -b "$f" | grep -q aarch64 || { echo "non-aarch64 library: $f"; exit 1; }
           done
-          SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | head -1)
-          GOT=$("$SIGNER" verify --print-certs "$APK" | grep -i 'SHA-256 digest' | head -1 | awk '{print $NF}')
+          GOT=$("$BT/apksigner" verify --print-certs "$APK" | grep -i 'SHA-256 digest' | head -1 | awk '{print $NF}')
           echo "signer: $GOT"
           if [ "$(echo "$GOT" | tr 'A-F' 'a-f')" != "$EXPECT_SIGNER" ]; then echo "wrong signing key"; exit 1; fi
-          mkdir -p artifacts
-          cp "$APK" artifacts/maghfira-1.0.48-arm64.apk
+          "$BT/apksigner" verify "$APK"
           cd artifacts
           sha256sum *.apk | tee SHA256SUMS
           SIZE=$(stat -c%s maghfira-1.0.48-arm64.apk)
           echo "size: $SIZE bytes"
           if [ "$SIZE" -lt 31457280 ]; then echo "APK too small - incomplete payload?"; exit 1; fi
           if [ "$SIZE" -gt 62914560 ]; then echo "APK unexpectedly large"; exit 1; fi
-
-      # سجل بس: قوائم المكتبات لكل الـsplits، عشان نقدر نقارن بعدين.
-      - name: log every split for the record
-        if: always()
-        run: |
-          for a in build/app/outputs/flutter-apk/app-*-release.apk; do
-            [ -e "$a" ] || continue
-            echo "=== $a ($(stat -c%s "$a") bytes)"
-            unzip -l "$a" | awk '/ lib\//{print $4}' | sort
-          done
 
       # النسخة التجريبية: tag مش بيبدأ بـ v، prerelease، ومش latest،
       # فمش بيلمس /releases/latest ولا version.json ولا الموقع.
