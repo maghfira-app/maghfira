@@ -1,17 +1,26 @@
-name: build-only
+name: build-only-arm64
 
-# Applies the staged patch, runs the scoped checks, builds signed APKs and uploads
-# them as artifacts. No release, no version.json, no repository write.
+# Staged build for a private trial: applies the staged patch, runs the scoped
+# checks, builds signed splits, ships ONLY the arm64-v8a split after proving it
+# carries a complete arm64 payload, and uploads it as a workflow artifact.
+# Publishes ONE prerelease with the arm64 APK as its only asset. No version.json, no main write.
+#
+# workflow_dispatch only: pushing this file or the patch does not start a run.
 on:
-  push:
-    branches:
-      - 'build/startup-fix-1.0.47'
+  workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: build-only-arm64
+  cancel-in-progress: false
 
 env:
-  PATCH: maghfira-1.0.47.patch
+  PATCH: maghfira-1.0.48.patch
+  EXPECT_VERSION: '1.0.48+2048'
+  EXPECT_MD5: 'b643167859b74fdfa2ed7ecd1e575290'
+  EXPECT_SIGNER: '0c36018046cfeab41646cbd0624a24f0be24c22ea6accd295676a2561765c4e5'
 
 jobs:
   build:
@@ -19,20 +28,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # حارس: أي مفتاح توقيع أو key.properties في الريبو = فشل البناء.
       - name: no signing material in the repo
         run: |
           if git ls-files | grep -qE '(^|/)(key\.properties|.*\.(jks|keystore))$'; then
             echo "signing material is tracked in the repo"; exit 1
           fi
 
-      - name: apply the staged patch
+      - name: verify and apply the staged patch
         run: |
           set -euo pipefail
           test -f "$PATCH"
+          GOT=$(md5sum "$PATCH" | cut -d' ' -f1)
+          echo "patch md5: $GOT"
+          if [ "$GOT" != "$EXPECT_MD5" ]; then echo "patch is not the approved delta"; exit 1; fi
           git apply --check "$PATCH"
           git apply "$PATCH"
           echo "version after patch: $(grep '^version:' pubspec.yaml)"
-          grep '^version:' pubspec.yaml | grep -q '1.0.47+2047' || { echo "unexpected version"; exit 1; }
+          grep '^version:' pubspec.yaml | grep -q "$EXPECT_VERSION" || { echo "unexpected version"; exit 1; }
 
       - uses: actions/setup-java@v4
         with:
@@ -48,6 +61,7 @@ jobs:
       - name: pub get
         run: flutter pub get
 
+      # الاختبارات دي مش محتاجة خطوط ولا goldens، فهي مستقرة على الـrunner.
       - name: scoped checks
         env:
           TZ: Africa/Cairo
@@ -55,7 +69,26 @@ jobs:
           set -o pipefail
           mkdir -p out
           (flutter analyze lib 2>&1 | tee out/analyze.log) || echo "analyze reported issues"
-          (flutter test test/bootstrap_test.dart test/adhan_wallclock_test.dart 2>&1 | tee out/test.log)
+          (flutter test \
+            test/bootstrap_test.dart \
+            test/adhan_wallclock_test.dart \
+            test/location_resolver_test.dart \
+            test/prayer_calc_test.dart \
+            test/calc_check_test.dart \
+            test/ayah_timings_test.dart \
+            test/mushaf_asset_test.dart \
+            test/mushaf_tracking_test.dart \
+            test/reciter_switch_test.dart \
+            test/reciter_label_test.dart \
+            test/reciter_ui_path_test.dart \
+            test/city_dialog_test.dart \
+            test/core_test.dart \
+            test/hadith_parse_test.dart \
+            test/search_norm_test.dart \
+            test/adhkar_counter_test.dart \
+            test/more_render_test.dart \
+            test/dedication_render_test.dart \
+            2>&1 | tee out/test.log)
           tail -5 out/test.log
 
       - name: keystore from secrets
@@ -70,45 +103,87 @@ jobs:
           printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=maghfira-upload.jks\n' \
             "$STORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS" > android/key.properties
 
-      - name: build combined (arm + arm64)
-        run: flutter build apk --release --target-platform android-arm,android-arm64
-
+      # splits، مش --target-platform: الـtarget-platform بيسيب مكتبات plugins
+      # لأنظمة تانية جوه الـAPK، فالملف بيعرض نفسه كدعم لأنظمة مش فيه libapp.so.
       - name: build split per abi
         run: flutter build apk --release --split-per-abi
 
-      - name: collect, name, checksum, list native code
+      - name: prove the arm64 split carries a complete arm64 payload
         run: |
           set -euo pipefail
-          OUT=build/app/outputs/flutter-apk
-          mkdir -p artifacts
-          cp "$OUT/app-release.apk" artifacts/maghfira-1.0.47-combined.apk
-          for f in "$OUT"/app-*-release.apk; do
-            [ -e "$f" ] || continue
-            cp "$f" "artifacts/maghfira-1.0.47-$(basename "$f" .apk | sed 's/^app-//; s/-release$//').apk"
+          APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          test -f "$APK"
+          AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt | head -1)
+          BADGING=$("$AAPT" dump badging "$APK")
+          VCODE=$(echo "$BADGING" | sed -n "s/^package:.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)
+          VNAME=$(echo "$BADGING" | sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" | head -1)
+          NATIVE=$(echo "$BADGING" | sed -n 's/^native-code: //p' | head -1)
+          echo "versionCode=$VCODE versionName=$VNAME native-code=$NATIVE"
+          test "$VCODE" = "2048" || { echo "unexpected versionCode"; exit 1; }
+          test "$VNAME" = "1.0.48" || { echo "unexpected versionName"; exit 1; }
+          # بيعلن arm64 بس، مش قائمة أنظمة
+          test "$NATIVE" = "'arm64-v8a'" || { echo "APK advertises more than arm64: $NATIVE"; exit 1; }
+          # مفيش أي مجلد lib/ لنظام تاني
+          ABIS=$(unzip -l "$APK" | awk '/ lib\//{print $4}' | cut -d/ -f2 | sort -u | tr '\n' ' ')
+          echo "abi dirs: $ABIS"
+          test "$(echo $ABIS)" = "arm64-v8a" || { echo "foreign abi dirs present"; exit 1; }
+          # كل المكتبات المطلوبة موجودة
+          LIST=$(unzip -l "$APK" | awk '{print $4}')
+          for so in libapp.so libflutter.so libdartjni.so libdatastore_shared_counter.so; do
+            echo "$LIST" | grep -qx "lib/arm64-v8a/$so" || { echo "missing lib/arm64-v8a/$so"; exit 1; }
           done
+          # وكل .so فعلاً aarch64
+          rm -rf /tmp/libcheck && mkdir -p /tmp/libcheck
+          unzip -q -o "$APK" 'lib/*' -d /tmp/libcheck
+          for f in $(find /tmp/libcheck/lib -name '*.so' | sort); do
+            printf '%s :: ' "$f"; file -b "$f" | cut -c1-60
+            file -b "$f" | grep -q aarch64 || { echo "non-aarch64 library: $f"; exit 1; }
+          done
+          SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | head -1)
+          GOT=$("$SIGNER" verify --print-certs "$APK" | grep -i 'SHA-256 digest' | head -1 | awk '{print $NF}')
+          echo "signer: $GOT"
+          if [ "$(echo "$GOT" | tr 'A-F' 'a-f')" != "$EXPECT_SIGNER" ]; then echo "wrong signing key"; exit 1; fi
+          mkdir -p artifacts
+          cp "$APK" artifacts/maghfira-1.0.48-arm64.apk
           cd artifacts
           sha256sum *.apk | tee SHA256SUMS
-          for a in *.apk; do
-            echo "=== $a"
+          SIZE=$(stat -c%s maghfira-1.0.48-arm64.apk)
+          echo "size: $SIZE bytes"
+          if [ "$SIZE" -lt 31457280 ]; then echo "APK too small - incomplete payload?"; exit 1; fi
+          if [ "$SIZE" -gt 62914560 ]; then echo "APK unexpectedly large"; exit 1; fi
+
+      # سجل بس: قوائم المكتبات لكل الـsplits، عشان نقدر نقارن بعدين.
+      - name: log every split for the record
+        if: always()
+        run: |
+          for a in build/app/outputs/flutter-apk/app-*-release.apk; do
+            [ -e "$a" ] || continue
+            echo "=== $a ($(stat -c%s "$a") bytes)"
             unzip -l "$a" | awk '/ lib\//{print $4}' | sort
           done
 
-      - name: check every signature
-        run: |
-          set -euo pipefail
-          SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | head -1)
-          WANT=0c36018046cfeab41646cbd0624a24f0be24c22ea6accd295676a2561765c4e5
-          for a in artifacts/*.apk; do
-            GOT=$("$SIGNER" verify --print-certs "$a" | grep -i 'SHA-256 digest' | head -1 | awk '{print $NF}')
-            echo "$a signer: $GOT"
-            if [ "$(echo "$GOT" | tr 'A-F' 'a-f')" != "$WANT" ]; then echo "wrong signing key in $a"; exit 1; fi
-          done
+      # النسخة التجريبية: tag مش بيبدأ بـ v، prerelease، ومش latest،
+      # فمش بيلمس /releases/latest ولا version.json ولا الموقع.
+      - name: publish the test prerelease asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: test-1.0.48-arm64
+          name: Maghfira 1.0.48 test (arm64)
+          prerelease: true
+          make_latest: false
+          files: artifacts/maghfira-1.0.48-arm64.apk
+          fail_on_unmatched_files: true
+          body: |
+            نسخة تجربة 1.0.48 لسامسونج A15 (arm64 فقط).
+            مواقيت الصلاة والأذان بقت من موقع الموبايل.
+            الملف للتجربة، مش تحديث الموقع، ومش بيظهر إشعار تحديث جوه التطبيق.
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: maghfira-1.0.47-apks
+          name: maghfira-1.0.48-arm64
           path: |
             artifacts/
             out/
           if-no-files-found: error
+          retention-days: 3
